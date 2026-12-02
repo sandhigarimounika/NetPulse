@@ -30,7 +30,8 @@ expand **GET /health**, select **Try it out**, then **Execute**. Under **Server
 response**, look for `200` and `{"status":"ok"}`. Use the same buttons for the
 requests below.
 
-Swagger lists six operations. FastAPI generates their
+Swagger lists eight operations: the original six plus a summary and a simulated
+probe. FastAPI generates their
 [OpenAPI contract](http://127.0.0.1:8000/openapi.json) from route definitions,
 response declarations, and Pydantic models; Swagger displays that contract.
 
@@ -94,7 +95,7 @@ running server and do not change the devices visible in Swagger.
 | Layer | Responsibility |
 |---|---|
 | [Models](app/models.py) | Define request and response fields and validate inputs such as IPv4 addresses. |
-| [Routes](app/routes/devices.py) | Accept HTTP requests, call the service, and translate domain errors into HTTP responses. |
+| [Routes](app/routes/devices.py) | Accept HTTP requests and call the service. Application-level exception handlers translate domain errors into 409 and 404 responses; validation still returns 422. |
 | [Service](app/services/device_service.py) | Checks for duplicate or missing IDs and compares the previous and updated status to decide whether to trigger an alert. |
 | [Events](app/events.py) | Builds the alert with a UTC timestamp and asks the repository to save it. |
 | [Repository](app/repositories/device_repository.py) | Owns the device dictionary and alert list. Returns copies so callers cannot accidentally change stored records. |
@@ -102,11 +103,56 @@ running server and do not change the devices visible in Swagger.
 [Application startup](app/main.py) connects these layers in one FastAPI process:
 they are separate modules, not separately deployed services. A future database
 repository could provide the same operations and be supplied to the service at
-startup without changing the rule for when an alert is raised.
+startup without changing the rule for when an alert is raised. The service and
+alert hook depend on the [repository protocol](app/repositories/contracts.py),
+not the storage class. Its six operations are `add_device`, `list_devices`,
+`get_device`, `update_status`, `save_alert`, and `list_alerts`.
+
+## 7. Hands-on 2: summarize and probe two devices
+
+1. Start with an empty server. Register `RTR-101` as in step 3. Use **POST
+   /devices** again with this second body:
+
+   ```json
+   {"device_id":"SW-102","name":"Floor Switch","device_type":"switch","ip_address":"192.168.10.2","status":"online"}
+   ```
+
+2. Execute **GET /devices/summary**. Expect `total_devices: 2`,
+   `online_count: 2`, `offline_count: 0`, and `device_types: ["router","switch"]`.
+   The service counts the repository's device list by status and sorts a set of
+   device types, so repeated types appear only once.
+3. PATCH `RTR-101` to `offline` twice, as in step 4. Check the summary again:
+   one device is online and one is offline. **GET /alerts** shows one alert.
+4. Execute **GET /devices/{device_id}/probe** for `RTR-101`. Expect
+   `{"device_id":"RTR-101","reachable":true,"simulated":true}`. This is a
+   simulated 0.2-second wait, not a ping. Read the device and alerts again:
+   the stored status stays `offline` and the alert is unchanged.
+5. Stop and start Uvicorn again. **GET /devices** and **GET /alerts** now
+   return `[]`; the summary has zero counts and no types. Reset on restart is
+   expected because each application instance owns a fresh in-memory repository.
+
+## 8. Compare sequential and concurrent waits
+
+From the project root (no server required), run:
+
+```powershell
+.\.venv\Scripts\python.exe -m examples.async_probe_demo
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Both demo runs use the same probe function and return the same three results.
+The sequential loop waits three times in turn; `asyncio.gather` overlaps the
+waits. The captured run took 0.608 s sequentially and 0.203 s concurrently.
+Times vary; the tests check results rather than machine speed.
+
+The original 19-test baseline is Git commit `ba8bb2f`. Use `git log --oneline -2`
+to see the baseline and the Hands-on 2 commit.
 
 ## Output screenshots
 
-**API contract.** Swagger UI lists six operations across devices, alerts, and health.
+### Hands-on 1 baseline
+
+**API contract.** The original Swagger UI listed six operations.
 
 ![Six NetPulse operations in Swagger UI](docs/screenshots/endpoints.png)
 
@@ -126,3 +172,33 @@ second response still reports `offline`.
 **Automated tests.** All 19 tests passed, with one dependency warning.
 
 ![Pytest summary: 19 passed, 1 warning](docs/screenshots/pytest.png)
+
+### Hands-on 2 results
+
+**1. API contract:** Swagger now shows eight operations, including summary and probe.
+
+![Eight operations in Swagger UI](docs/screenshots/hands-on-2-endpoints.png)
+
+**2. Registrations:** the router and switch were both registered online.
+
+![Swagger response listing RTR-101 and SW-102](docs/screenshots/hands-on-2-devices.png)
+
+**3. Summary:** after updating the router, one device is online and one is offline.
+
+![Summary with two distinct device types](docs/screenshots/hands-on-2-summary.png)
+
+**4. Alerts:** two offline requests resulted in only one alert.
+
+![Single offline alert for RTR-101](docs/screenshots/hands-on-2-alert.png)
+
+**5. Probe:** the deterministic result is explicitly marked as simulated.
+
+![Successful simulated probe response](docs/screenshots/hands-on-2-probe.png)
+
+**6. Async demo:** the same three results, with shorter elapsed time for concurrent waits.
+
+![Sequential and concurrent terminal output](docs/screenshots/hands-on-2-demo.png)
+
+**7. Full test suite:** 22 passed with one existing TestClient deprecation warning.
+
+![Hands-on 2 pytest output](docs/screenshots/hands-on-2-tests.png)
