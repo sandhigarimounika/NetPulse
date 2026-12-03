@@ -18,6 +18,7 @@ python -m venv .venv
 If `.venv` already exists, skip the first command. In the VS Code Command
 Palette, choose **Python: Select Interpreter** and select `.venv\Scripts\python.exe`.
 The commands below use that interpreter directly, so activation is optional.
+The requirements install SQLAlchemy 2.x for local SQLite persistence.
 
 ## 2. Start the server and check its health
 
@@ -57,7 +58,8 @@ the address must be IPv4. Status accepts `online` or `offline` and defaults to
 
 ## 4. Verify that two offline updates produce only one alert
 
-Start with the online device from step 3 and an empty alert list.
+Start with the online device from step 3. If this is a fresh database, the
+alert list will be empty.
 
 1. Expand **PATCH /devices/{device_id}/status**. Enter `RTR-101` in the
    `device_id` field and `{"status":"offline"}` in the request body. Execute it.
@@ -70,8 +72,8 @@ Start with the online device from step 3 and an empty alert list.
 
 Registering a device that is already offline does not create an alert either:
 there was no previous online state. To repeat the walkthrough from scratch,
-stop the server with `Ctrl+C` and rerun the start command. Devices and alerts
-are held in memory and disappear when the application restarts.
+use a fresh device ID. Devices and alerts persist in the local `netpulse.db`
+file across application restarts.
 
 ## 5. Check error responses and run the tests
 
@@ -87,8 +89,9 @@ In a second terminal at the project root, run:
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-The service tests use a fresh repository for each test. They do not need a
-running server and do not change the devices visible in Swagger.
+The database API tests use isolated SQLite files under pytest's temporary
+directory. They do not need a running server and do not change the devices in
+the default `netpulse.db`.
 
 ## 6. Trace a request through the layers
 
@@ -98,19 +101,23 @@ running server and do not change the devices visible in Swagger.
 | [Routes](app/routes/devices.py) | Accept HTTP requests and call the service. Application-level exception handlers translate domain errors into 409 and 404 responses; validation still returns 422. |
 | [Service](app/services/device_service.py) | Checks for duplicate or missing IDs and compares the previous and updated status to decide whether to trigger an alert. |
 | [Events](app/events.py) | Builds the alert with a UTC timestamp and asks the repository to save it. |
-| [Repository](app/repositories/device_repository.py) | Owns the device dictionary and alert list. Returns copies so callers cannot accidentally change stored records. |
+| [Repository](app/repositories/sqlalchemy_device_repository.py) | Implements the repository contract using the request's SQLAlchemy session and converts database rows to the existing Pydantic response models. |
 
-[Application startup](app/main.py) connects these layers in one FastAPI process:
-they are separate modules, not separately deployed services. A future database
-repository could provide the same operations and be supplied to the service at
-startup without changing the rule for when an alert is raised. The service and
-alert hook depend on the [repository protocol](app/repositories/contracts.py),
-not the storage class. Its six operations are `add_device`, `list_devices`,
-`get_device`, `update_status`, `save_alert`, and `list_alerts`.
+[Application startup](app/main.py) creates the SQLite tables and connects these
+layers in one FastAPI process: they are separate modules, not separately
+deployed services. The service and alert hook depend on the
+[repository protocol](app/repositories/contracts.py), not the storage class.
+Its six operations are `add_device`, `list_devices`, `get_device`,
+`update_status`, `save_alert`, and `list_alerts`. One request-scoped SQLAlchemy
+session handles each request; its dependency commits after successful
+processing and rolls back if an exception occurs. An offline status change and
+its alert therefore commit or roll back together.
 
 ## 7. Hands-on 2: summarize and probe two devices
 
-1. Start with an empty server. Register `RTR-101` as in step 3. Use **POST
+1. For the exact counts below, use an empty disposable database; otherwise
+   choose fresh IDs and adjust the expected counts. Register `RTR-101` as in
+   step 3. Use **POST
    /devices** again with this second body:
 
    ```json
@@ -127,9 +134,9 @@ not the storage class. Its six operations are `add_device`, `list_devices`,
    `{"device_id":"RTR-101","reachable":true,"simulated":true}`. This is a
    simulated 0.2-second wait, not a ping. Read the device and alerts again:
    the stored status stays `offline` and the alert is unchanged.
-5. Stop and start Uvicorn again. **GET /devices** and **GET /alerts** now
-   return `[]`; the summary has zero counts and no types. Reset on restart is
-   expected because each application instance owns a fresh in-memory repository.
+5. Stop and start Uvicorn again. **GET /devices** and **GET /alerts** retain
+   their records, and the summary still reflects the saved devices. The probe
+   remains simulated and does not change device status or alerts.
 
 ## 8. Compare sequential and concurrent waits
 
@@ -137,6 +144,7 @@ From the project root (no server required), run:
 
 ```powershell
 .\.venv\Scripts\python.exe -m examples.async_probe_demo
+.\.venv\Scripts\python.exe -m examples.sqlite_crud_demo
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
@@ -145,8 +153,20 @@ The sequential loop waits three times in turn; `asyncio.gather` overlaps the
 waits. The captured run took 0.608 s sequentially and 0.203 s concurrently.
 Times vary; the tests check results rather than machine speed.
 
-The original 19-test baseline is Git commit `ba8bb2f`. Use `git log --oneline -2`
-to see the baseline and the Hands-on 2 commit.
+The SQLite CRUD demo uses a temporary database and demonstrates Create, Read,
+Update, and Delete with `session.delete()`. It never deletes records from the
+NetPulse database and does not add a public DELETE endpoint.
+
+## 9. ASGI and WSGI runtime
+
+Uvicorn is the ASGI server that runs the FastAPI ASGI application. ASGI supports
+asynchronous endpoints, including the simulated probe. The regular database
+routes are synchronous `def` handlers so FastAPI runs their synchronous
+SQLAlchemy work in its worker thread pool; the async probe offloads its database
+lookup before awaiting the simulation. This small lab uses synchronous
+SQLAlchemy rather than an async database driver. Older WSGI applications use a
+synchronous request/response interface and do not provide ASGI's async
+application interface.
 
 ## Output screenshots
 
