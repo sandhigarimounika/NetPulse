@@ -136,6 +136,14 @@ Update: changed status to offline
 Delete: removed DEMO-1 with session.delete()
 ```
 
+These captures show output reproduced from the [Day 3 revision](https://github.com/sandhigarimounika/NetPulse/commit/ce3ff037e1bd46f15f6ab6c2cb2f4ffe2bc77d5c).
+
+![SQLite demo creating, reading, updating and deleting DEMO-1](docs/screenshots/day3/sqlite-crud.png)
+
+![Three passing tests for cross-session persistence, transaction rollback and device and alert recovery after an application restart](docs/screenshots/day3/persistence.png)
+
+![Full Day 3 suite: 27 passed, one warning](docs/screenshots/day3/pytest.png)
+
 ## Day 4: Structured logging and request tracing
 
 The response carries `X-Request-ID`. The captured update correlates JSON events with `lab-trace-401`, persists one offline alert, and masks the test token as `***`.
