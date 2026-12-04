@@ -1,0 +1,75 @@
+# NetPulse Hands-on 4: Structured Logging and Tracing
+
+NetPulse is a FastAPI lab using synchronous SQLAlchemy sessions with SQLite persistence. The existing `/devices`, `/alerts`, `/summary`, `/probe`, and domain-error behavior remains unchanged.
+
+## Run
+
+```powershell
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --reload --no-access-log
+```
+
+Open `http://127.0.0.1:8000/docs`.
+
+## Structured logging
+
+Application events are emitted as JSON objects through Python logging and structlog. Uvicorn startup and access lines remain plain text.
+
+Example fields:
+
+- `event`: stable event name such as `device_registered`, `device_status_changed`, `offline_alert_created`, or `request_completed`
+- `level`: `info`, `warning`, or `error`
+- `timestamp`: ISO timestamp
+- `request_id`: HTTP request correlation ID from middleware
+- `device_id`: safe device identifier
+- `duration_ms`: request elapsed time
+- `status_code`, `method`, and `path`: safe HTTP outcome fields
+
+`request_id` identifies one HTTP request across route, service, and middleware events. `device_id` identifies the device involved in that workflow.
+
+## Log levels and safety
+
+- Use INFO for successful business events.
+- Use WARNING for handled 404/409 domain errors and offline alerts.
+- Use ERROR for unexpected exceptions. Exceptions are re-raised so FastAPI handles the HTTP response.
+- Never log request bodies, authorization values, passwords, tokens, or raw exception strings that could contain secrets.
+
+The redaction processor replaces exact case-insensitive fields named `password`, `token`, `api_key`, `authorization`, and `secret` with `***`. It is a final safety net; developers must still avoid logging bodies and nested sensitive structures.
+
+## SQLite and ASGI trade-off
+
+The synchronous SQLAlchemy repository runs in the FastAPI worker thread pool. The ASGI application uses Uvicorn and supports asynchronous probe work, while each database route uses the existing request-scoped commit/rollback lifecycle. SQLite persistence remains in `netpulse.db` and test clients use isolated temporary databases.
+
+## Test
+
+```powershell
+python -m pytest -q
+```
+
+## Evidence
+
+### Existing API endpoints
+
+![Swagger UI endpoints](docs/screenshots/hands-on-4-endpoints.png)
+
+### Response includes X-Request-ID
+
+![PATCH response with X-Request-ID](docs/screenshots/hands-on-4-response.png)
+
+### Correlated JSON events
+
+![JSON events sharing lab-trace-401](docs/screenshots/hands-on-4-trace.png)
+
+### Persisted offline alert
+
+Repeated offline patches leave exactly one alert for RTR-401.
+
+![RTR-401 offline alert](docs/screenshots/hands-on-4-alert.png)
+
+### Masked fake token
+
+![Masked token redaction evidence](docs/screenshots/hands-on-4-redaction.png)
+
+### Passing test suite
+
+![Hands-on 4 pytest output](docs/screenshots/hands-on-4-pytest.png)
