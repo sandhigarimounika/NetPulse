@@ -1,1 +1,0 @@
-import pytestfrom fastapi.testclient import TestClientfrom app.main import create_app@pytest.fixturedef database_url(tmp_path):    return f"sqlite:///{(tmp_path / 'netpulse.db').as_posix()}"@pytest.fixturedef client(database_url):    with TestClient(create_app(database_url)) as test_client:        yield test_client
