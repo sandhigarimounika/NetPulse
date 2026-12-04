@@ -1,0 +1,18 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "NetPulse: local dashboard",
+			"type": "shell",
+			"command": ".\\.venv\\Scripts\\python.exe",
+			"args": [
+				"manage.py",
+				"runserver",
+				"127.0.0.1:8085",
+				"--noreload"
+			],
+			"isBackground": true,
+			"problemMatcher": []
+		}
+	]
+}

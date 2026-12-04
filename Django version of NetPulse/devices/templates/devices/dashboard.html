@@ -1,0 +1,17 @@
+{% extends "devices/base.html" %}
+{% block content %}
+<p class="eyebrow">Network operations / Overview</p>
+<h1>Network overview</h1>
+<p class="lead">Device availability and site coverage across your inventory.</p>
+<section class="metrics" aria-label="Inventory metrics">
+  <article>Total devices<strong>{{ total }}</strong></article>
+  <article class="online">Online<strong>{{ online }}</strong></article>
+  <article class="offline">Offline<strong>{{ offline }}</strong></article>
+  <article>Locations<strong>{{ locations }}</strong></article>
+</section>
+<section class="panel"><h2>Device inventory</h2>
+  <p>{% if total %}Browse registered equipment by site, device type or availability.{% else %}No devices registered yet. Add your first device to get started.{% endif %}</p>
+  <a class="button" href="{% url 'devices:inventory' %}">View inventory</a>
+  <a class="secondary" href="{% url 'admin:devices_device_add' %}">Add Device</a>
+</section>
+{% endblock %}
